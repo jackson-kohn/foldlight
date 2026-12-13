@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Foldlight hologram</title>
+<meta name="claude:search" content="A hologram viewer for foldable phones that makes a 3D object seem to float in the crease of a half-folded screen. Pick an object or load your own photo or 3D model, set the fold angle and move your viewpoint; on a real phone the front camera can track your eyes for head-coupled perspective. A built-in simulator shows a folded phone on a table so the effect works on any screen. Related to Pepper's ghost and head-tracked 3D displays.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#050c0e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#050c0e;--panel:#0c181b;--line:#1d3236;--ink:#e4f2f1;--mute:#8eaaab;--acc:#6ff3ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:12px;border:1px solid var(--line);background:#11252a;padding:8px 12px}
+button:hover{border-color:#2f5258}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app{position:fixed;inset:0;display:grid;grid-template-columns:minmax(0,1fr) 340px}
+#stage{position:relative;overflow:hidden;touch-action:none;background:#000}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+header{position:absolute;top:0;left:0;right:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:max(12px,env(safe-area-inset-top)) 16px 12px max(16px,env(safe-area-inset-left));pointer-events:none}
+header>*{pointer-events:auto}
+h1{font:600 22px/1.05 Sora,Inter,sans-serif;margin:0;letter-spacing:-.01em}
+h1 span{color:var(--acc)}
+#chip{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute);background:#0a1619cc;border:1px solid var(--line);padding:6px 12px;border-radius:999px}
+#chip i{width:8px;height:8px;border-radius:50%;background:var(--mute)}
+#chip.live i{background:#7dffb8;box-shadow:0 0 8px #7dffb8}
+#chip.wait i{background:#ffc861}
+.sp{flex:1}
+header button{background:#0a1619cc;font-size:14px}
+#camBox{position:absolute;left:16px;top:70px;width:132px;border-radius:12px;overflow:hidden;border:1px solid var(--line);display:none;background:#000}
+#camBox.on{display:block}
+#camBox canvas{display:block;width:100%}
+#vid{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#guide{position:absolute;left:0;right:0;height:0;border-top:2px dashed var(--acc);display:none;pointer-events:none}
+#guide span{position:absolute;right:12px;top:-30px;font-size:13px;background:#000a;padding:2px 8px;border-radius:6px;color:var(--acc)}
+body.sheet.device.open #guide{display:block}
+#peek{position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));display:none;opacity:.35;background:#0a1619;font-size:14px}
+body.clean header,body.clean #camBox{display:none}
+body.clean #peek{display:block}
+#panel{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:8px 18px max(24px,env(safe-area-inset-bottom))}
+.ph{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-8px;background:var(--panel);padding:10px 0 6px;z-index:1}
+h2{font:600 18px/1.1 Sora,Inter,sans-serif;margin:0}
+#close{display:none;min-width:44px}
+section{padding:14px 0;border-top:1px solid var(--line)}
+h3{font-size:14px;font-weight:600;margin:0 0 10px;color:var(--mute)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1 1 auto}
+button.on{background:var(--acc);color:#04191d;border-color:var(--acc);font-weight:600}
+.objs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.objs button{text-align:left;font-size:15px}
+.objs .wide{grid-column:span 2}
+.sw{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+.sw button{width:44px;height:44px;padding:0;border-radius:50%;border:2px solid transparent;background-clip:padding-box}
+.sw button.on{border-color:var(--ink)}
+.row{display:block;margin:12px 0 2px;font-size:15px}
+.row span{display:flex;justify-content:space-between}
+.row b{font-weight:500;color:var(--acc)}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-size:15px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+.big{width:100%;background:var(--acc);color:#04191d;border-color:var(--acc);font-weight:600}
+.big.stop{background:#11252a;color:var(--ink);border-color:var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.hint{font-size:14px;color:var(--mute);margin:10px 0 0}
+.tips{margin:0;padding-left:18px;font-size:14px;color:var(--mute)}
+.tips li{margin-bottom:6px}
+#toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translate(-50%,20px);max-width:min(520px,calc(100% - 32px));background:#e4f2f1;color:#06191c;padding:12px 16px;border-radius:12px;font-size:15px;opacity:0;pointer-events:none;transition:.25s;z-index:20}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#boot{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:15px;pointer-events:none}
+body.sheet #app{grid-template-columns:minmax(0,1fr)}
+body.sheet #panel{position:fixed;left:0;right:0;bottom:0;max-height:74%;border-left:0;border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(105%);transition:transform .25s;z-index:10;max-width:560px;margin:0 auto}
+body.sheet.open #panel{transform:none}
+body.sheet #close{display:block}
+body:not(.sheet) #ctl{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="stage">
+  <canvas id="gl" aria-label="Hologram view"></canvas>
+  <div id="boot">Starting the hologram…</div>
+  <div id="guide"><span>Line this up with the crease</span></div>
+  <header>
+   <h1>Fold<span>light</span></h1>
+   <div id="chip"><i></i><span id="chipT">Demo motion</span></div>
+   <div class="sp"></div>
+   <button id="hide">Hide controls</button>
+   <button id="ctl">Controls</button>
+  </header>
+  <div id="camBox"><canvas id="dots" width="160" height="120"></canvas></div>
+  <video id="vid" playsinline muted></video>
+  <button id="peek">Show controls</button>
+ </div>
+ <aside id="panel" aria-label="Controls">
+  <div class="ph"><h2>Controls</h2><button id="close" aria-label="Close controls">Done</button></div>
+  <section><h3>Display</h3>
+   <div class="seg" id="mode"><button data-v="sim">Simulator</button><button data-v="device">On my foldable</button></div>
+   <p class="hint" id="modeHint"></p>
+  </section>
+  <section><h3>Object</h3>
+   <div class="objs" id="objs"></div>
+   <input type="file" id="fPhoto" accept="image/*" hidden>
+   <input type="file" id="fModel" accept=".glb,.gltf" hidden>
+   <p class="hint">You can also drop an image or a .glb file onto the view.</p>
+  </section>
+  <section><h3>Look</h3>
+   <div class="seg" id="style"><button data-v="holo">Hologram</button><button data-v="solid">Solid</button><button data-v="wire">Wireframe</button></div>
+   <div class="sw" id="colors"></div>
+   <label class="row"><span>Size</span><input type="range" id="size" min="0.5" max="1.6" step="0.01"></label>
+   <label class="row"><span>Spin speed</span><input type="range" id="speed" min="0" max="3" step="0.05"></label>
+   <label class="chk"><input type="checkbox" id="room"> Depth room behind the screens</label>
+  </section>
+  <section><h3>Fold</h3>
+   <label class="row"><span>Fold angle <b id="foldV"></b></span><input type="range" id="fold" min="70" max="160" step="1"></label>
+  </section>
+  <section><h3>Viewpoint</h3>
+   <button id="camBtn" class="big">Start eye tracking</button>
+   <div class="two"><button id="recenter">Recenter</button><button id="fs">Full screen</button></div>
+   <label class="row"><span>Smoothing</span><input type="range" id="smooth" min="0" max="0.95" step="0.01"></label>
+   <label class="row"><span>Eye spacing <b id="ipdV"></b></span><input type="range" id="ipd" min="5.4" max="7.4" step="0.1"></label>
+   <label class="chk"><input type="checkbox" id="mirror"> Mirror left and right</label>
+   <label class="chk" id="trickRow"><input type="checkbox" id="trick"> Show the trick (view from the side)</label>
+  </section>
+  <section id="calib"><h3>Calibrate your screen</h3>
+   <label class="row"><span>Hinge position <b id="hingeV"></b></span><input type="range" id="hinge" min="0.35" max="0.65" step="0.005"></label>
+   <label class="row"><span>Screen width <b id="widthV"></b></span><input type="range" id="width" min="6" max="40" step="0.1"></label>
+  </section>
+  <section><h3>Tips</h3>
+   <ul class="tips">
+    <li>Stand the phone at about 100°, like a tiny laptop, and sit 30 to 45 cm away.</li>
+    <li>Turn the brightness up and keep lamps from reflecting in the screen: glare breaks the illusion.</li>
+    <li>Eye tracking needs light on your face. In a dim room it loses you and the view holds still.</li>
+    <li>Close one eye for the strongest effect: the scene is drawn for a single point between your eyes.</li>
+   </ul>
+  </section>
+ </aside>
+</div>
+<div id="toast" role="status"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const toast=(m,ms=4500)=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),ms)};
+if(!window.THREE){$('#boot').textContent='The 3D engine could not load. Check your connection and reload.';throw new Error('no three')}
+const V3=THREE.Vector3, D2R=Math.PI/180, clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ---------- settings ---------- */
+let inFrame=false;try{inFrame=window.self!==window.top}catch(e){inFrame=true}
+const DEF={mode:'sim',obj:'crystal',style:'holo',color:'#6ff3ff',fold:105,size:1,speed:1,room:true,smooth:.6,ipd:6.3,mirror:false,hinge:.5,width:0,trick:false};
+const S={...DEF};
+let saved=null;try{saved=JSON.parse(localStorage.getItem('foldlight.v1')||'null')}catch(e){}
+if(saved)Object.assign(S,saved);else if(!inFrame&&matchMedia('(pointer:coarse)').matches)S.mode='device';
+const save=()=>{try{localStorage.setItem('foldlight.v1',JSON.stringify(S))}catch(e){}};
+
+/* ---------- renderer ---------- */
+const stage=$('#stage'), cv=$('#gl');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+let W=1,H=1;
+const sizer=new ResizeObserver(()=>{W=Math.max(1,stage.clientWidth);H=Math.max(1,stage.clientHeight);R.setSize(W,H,false);layout()});
+sizer.observe(stage);
+
+/* ---------- hologram content scene ---------- */
+const scene=new THREE.Scene();
+scene.background=new THREE.Color('#010304');
+scene.add(new THREE.HemisphereLight(0xdff6ff,0x1a2228,.9));
+const sun=new THREE.DirectionalLight(0xffffff,1.1);sun.position.set(4,10,8);scene.add(sun);
+const U={color:{value:new THREE.Color(S.color)},time:{value:0}};
+const white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);white.needsUpdate=true;
+const VS=`varying vec3 vN;varying vec3 vV;varying vec3 vW;varying vec2 vUv;
+void main(){vUv=uv;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vec4 mv=viewMatrix*w;vV=-mv.xyz;vN=normalize(normalMatrix*normal);gl_Position=projectionMatrix*mv;}`;
+const FS=`uniform vec3 uColor;uniform float uTime;uniform sampler2D uMap;uniform float uUseMap;
+varying vec3 vN;varying vec3 vV;varying vec3 vW;varying vec2 vUv;
+void main(){vec3 n=normalize(vN);vec3 v=normalize(vV);
+float f=pow(1.-abs(dot(n,v)),1.6);
+float scan=.6+.4*sin(vW.y*26.-uTime*5.);
+float band=smoothstep(.9,1.,fract(vW.y*.18-uTime*.3));
+vec3 base=uColor;float a=.1+.85*f;
+if(uUseMap>.5){vec4 t=texture2D(uMap,vUv);base=mix(uColor,t.rgb*1.25,.7);a=.3+.55*dot(t.rgb,vec3(.333))+.4*f;}
+a*=scan;a+=band*.35;a*=.93+.07*sin(uTime*37.);
+gl_FragColor=vec4(base,clamp(a,0.,1.));}`;
+const holoMat=map=>new THREE.ShaderMaterial({uniforms:{uColor:U.color,uTime:U.time,uMap:{value:map||white},uUseMap:{value:map?1:0}},vertexShader:VS,fragmentShader:FS,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
+
+const holder=new THREE.Group(), spinner=new THREE.Group();holder.add(spinner);scene.add(holder);
+const roomMat=new THREE.LineBasicMaterial({color:S.color,transparent:true,opacity:.28});
+let room=null,roomKey='';
+
+function radial(){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');const g=x.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(.5,'rgba(255,255,255,.35)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,128,128);return new THREE.CanvasTexture(c)}
+const glowTex=radial();
+const padMat=new THREE.MeshBasicMaterial({map:glowTex,color:S.color,transparent:true,opacity:.55,depthWrite:false,blending:THREE.AdditiveBlending});
+const pad=new THREE.Mesh(new THREE.CircleGeometry(1,48),padMat);pad.rotation.x=-Math.PI/2;scene.add(pad);
+const ringMat=new THREE.MeshBasicMaterial({color:S.color,transparent:true,opacity:.7,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
+const ring=new THREE.Mesh(new THREE.RingGeometry(.78,.82,64),ringMat);ring.rotation.x=-Math.PI/2;pad.add(ring);ring.rotation.x=0;
+
+function buildRoom(w,h,D,th,dep){
+ if(room){scene.remove(room);room.geometry.dispose()}
+ const s=Math.sin(th),c=Math.cos(th),dir=new V3(0,s,c),n=new V3(0,-c,s),pts=[];
+ const L=(a,b)=>{pts.push(a,b)};
+ const zs=-dep*(1+c)/s, base=n.clone().multiplyScalar(-dep);
+ const P=(x,t)=>base.clone().addScaledVector(dir,t).setX(x);
+ const nx=8,step=w/nx;
+ for(let i=0;i<=nx;i++){const x=-w/2+step*i;L(new V3(x,-dep,zs),new V3(x,-dep,D));L(P(x,zs),P(x,h))}
+ const nz=Math.max(2,Math.round((D-zs)/step));for(let j=0;j<=nz;j++){const z=zs+(D-zs)*j/nz;L(new V3(-w/2,-dep,z),new V3(w/2,-dep,z))}
+ const nt=Math.max(2,Math.round((h-zs)/step));for(let j=0;j<=nt;j++){const t=zs+(h-zs)*j/nt;L(P(-w/2,t),P(w/2,t))}
+ for(const x of[-w/2,w/2]){L(new V3(x,0,D),new V3(x,-dep,D));L(dir.clone().multiplyScalar(h).setX(x),P(x,h));L(new V3(x,0,0),new V3(x,-dep,zs))}
+ room=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),roomMat);
+ scene.add(room);
+}
+
+/* ---------- objects ---------- */
+const mk=(geo,tone,o={})=>{const m=new THREE.Mesh(geo);m.userData.tone=tone;if(o.glow)m.userData.glow=1;return m};
+let photoTex=null,modelScene=null,modelClips=[],mixer=null;
+const OBJ={
+ crystal(){const g=new THREE.Group();
+  const a=mk(new THREE.OctahedronGeometry(1,0),'#bfefff');a.scale.set(.62,1,.62);
+  const b=mk(new THREE.OctahedronGeometry(1,0),'#ffffff',{glow:1});b.scale.set(.27,.45,.27);
+  const sh=[];for(let i=0;i<5;i++){const s=mk(new THREE.TetrahedronGeometry(.13,0),'#9fe7ff');sh.push(s)}
+  g.add(a,b,...sh);
+  return{g,update(t){b.rotation.y=-t*1.3;sh.forEach((s,i)=>{const k=t*.8+i*1.2566;s.position.set(Math.cos(k)*.88,Math.sin(t*1.3+i)*.3,Math.sin(k)*.88);s.rotation.set(t*2+i,t*1.5,0)})}}},
+ planet(){const g=new THREE.Group();
+  const p=mk(new THREE.SphereGeometry(.6,48,32),'#7fb7c9');
+  const r1=mk(new THREE.RingGeometry(.8,1.12,96),'#d9c8a8');const r2=mk(new THREE.RingGeometry(1.16,1.24,96),'#b9d6dd');
+  const tilt=new THREE.Group();r1.rotation.x=r2.rotation.x=-Math.PI/2;tilt.add(r1,r2);tilt.rotation.z=.42;
+  const moon=mk(new THREE.SphereGeometry(.12,24,16),'#e8eef0');
+  g.add(p,tilt,moon);
+  return{g,update(t){p.rotation.y=t*.4;const k=t*.9;moon.position.set(Math.cos(k)*1.45,Math.sin(k)*.35,Math.sin(k)*1.45)}}},
+ knot(){const g=new THREE.Group();const k=mk(new THREE.TorusKnotGeometry(.55,.17,220,24,2,3),'#e3d4ff');g.add(k);
+  return{g,update(t){k.rotation.x=t*.35}}},
+ atom(){const g=new THREE.Group();
+  const nuc=[[0,0,0],[.15,.08,.05],[-.12,.1,-.08],[.05,-.14,.1],[-.08,-.06,-.14],[.1,.02,-.15]].map((p,i)=>{const m=mk(new THREE.SphereGeometry(.15,20,14),i%2?'#ffb38a':'#9fd8ff');m.position.set(...p);return m});
+  const orbits=[[0,0],[1.05,.6],[-1.05,-.6]].map(([rx,ry])=>{const o=new THREE.Group();o.rotation.set(rx,ry,0);
+   const tor=mk(new THREE.TorusGeometry(1,.012,8,140),'#cfe7ee');const e=mk(new THREE.SphereGeometry(.07,16,12),'#ffffff',{glow:1});o.add(tor,e);g.add(o);return e});
+  g.add(...nuc);
+  return{g,update(t){orbits.forEach((e,i)=>{const k=t*(1.6+i*.35)+i*2;e.position.set(Math.cos(k),Math.sin(k),0)})}}},
+ robot(){const g=new THREE.Group();
+  const body=mk(new THREE.BoxGeometry(.8,.78,.55),'#d9e4e8');body.position.y=-.12;
+  const core=mk(new THREE.CircleGeometry(.13,32),'#ffffff',{glow:1});core.position.set(0,-.1,.28);
+  const head=new THREE.Group();head.position.y=.56;
+  const skull=mk(new THREE.BoxGeometry(.66,.48,.5),'#eef4f5');
+  const visor=mk(new THREE.BoxGeometry(.5,.17,.04),'#1b2a30');visor.position.set(0,.02,.26);
+  const eyes=[-.11,.11].map(x=>{const e=mk(new THREE.SphereGeometry(.045,16,12),'#ffffff',{glow:1});e.position.set(x,.02,.285);return e});
+  const ant=mk(new THREE.CylinderGeometry(.015,.015,.22,8),'#9fb3b9');ant.position.y=.35;
+  const bulb=mk(new THREE.SphereGeometry(.06,16,12),'#ffffff',{glow:1});bulb.position.y=.48;
+  head.add(skull,visor,...eyes,ant,bulb);
+  const arm=s=>{const p=new THREE.Group();p.position.set(s*.47,.16,0);const a=mk(new THREE.BoxGeometry(.14,.5,.14),'#c8d6db');a.position.y=-.25;const hd=mk(new THREE.SphereGeometry(.1,16,12),'#eef4f5');hd.position.y=-.55;p.add(a,hd);return p};
+  const la=arm(-1),ra=arm(1);
+  const jet=mk(new THREE.ConeGeometry(.2,.38,24,1,true),'#ffffff',{glow:1});jet.rotation.x=Math.PI;jet.position.y=-.72;
+  g.add(body,core,head,la,ra,jet);
+  return{g,update(t){ra.rotation.z=2.3+Math.sin(t*5)*.45;la.rotation.z=-.15+Math.sin(t*1.7)*.08;head.rotation.y=Math.sin(t*.9)*.35;jet.scale.y=.85+.15*Math.sin(t*20)}}},
+ photo(){const g=new THREE.Group();const im=photoTex.image,a=im.width/im.height;
+  const w=a>=1?1.8:1.8*a,h=a>=1?1.8/a:1.8;
+  const p=mk(new THREE.PlaneGeometry(w,h),'#ffffff');p.userData.map=photoTex;
+  const fr=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(w*1.06,h*1.06)),new THREE.LineBasicMaterial({color:S.color}));fr.userData.accent=1;
+  g.add(p,fr);g.rotation.x=-.3;
+  return{g,noSpin:true,keep:'photo',update(t){g.rotation.y=Math.sin(t*.6)*.25}}},
+ model(){const g=new THREE.Group();g.add(modelScene);mixer=null;
+  if(modelClips.length){mixer=new THREE.AnimationMixer(modelScene);modelClips.forEach(c=>mixer.clipAction(c).play())}
+  return{g,keep:'model',update(){}}}
+};
+const LABELS=[['crystal','Crystal'],['planet','Ringed planet'],['knot','Knot'],['atom','Atom'],['robot','Robot'],['photo','Your photo'],['model','Your 3D model (.glb)']];
+$('#objs').innerHTML=LABELS.map(([k,l],i)=>`<button data-v="${k}"${i===6?' class="wide"':''}>${l}</button>`).join('');
+
+let cur=null;
+function styleMat(m){const u=m.userData,skin=!!m.isSkinnedMesh;
+ if(S.style==='holo'){if(skin)return new THREE.MeshBasicMaterial({color:U.color.value,transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false,skinning:true});return holoMat(u.map)}
+ if(S.style==='wire')return new THREE.MeshBasicMaterial({color:U.color.value,wireframe:true,transparent:true,opacity:.85,skinning:skin});
+ if(u.orig)return u.orig;
+ if(u.map)return new THREE.MeshBasicMaterial({map:u.map,side:THREE.DoubleSide});
+ return new THREE.MeshStandardMaterial({color:u.tone||'#cfe3e6',metalness:.3,roughness:.38,side:THREE.DoubleSide,emissive:u.glow?U.color.value.clone():new THREE.Color(0),emissiveIntensity:u.glow?.9:0});
+}
+function applyStyle(){if(!cur)return;
+ cur.g.traverse(o=>{if(o.isMesh){const old=o.material;o.material=styleMat(o);if(old&&old!==o.userData.orig&&old!==o.material&&old.dispose)old.dispose()}else if(o.userData.accent)o.material.color.set(S.color)});
+}
+function setObj(k){
+ if(k==='photo'&&!photoTex)return $('#fPhoto').click();
+ if(k==='model'&&!modelScene)return $('#fModel').click();
+ if(cur){spinner.remove(cur.g);if(!cur.keep)cur.g.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material&&o.material.dispose)o.material.dispose()});if(cur.keep==='model')cur.g.remove(modelScene)}
+ mixer=null;cur=OBJ[k]();spinner.add(cur.g);S.obj=k;applyStyle();save();syncUI();
+}
+
+/* ---------- file inputs ---------- */
+function loadPhoto(f){const rd=new FileReader();rd.onload=()=>{const im=new Image();im.onload=()=>{
+  const k=Math.min(1,1024/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  if(photoTex)photoTex.dispose();photoTex=new THREE.CanvasTexture(c);setObj('photo')};im.onerror=()=>toast('That image could not be opened.');im.src=rd.result};rd.readAsDataURL(f)}
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+async function loadModel(f){
+ try{if(!THREE.GLTFLoader)await loadScript('https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js')}catch(e){toast('The model loader could not load. Check your connection.');return}
+ const buf=await f.arrayBuffer();
+ new THREE.GLTFLoader().parse(buf,'',gl=>{
+  const obj=gl.scene;obj.traverse(o=>{if(o.isMesh){o.userData.orig=o.material;o.userData.map=o.material&&o.material.map||null}});
+  const box=new THREE.Box3().setFromObject(obj),c=box.getCenter(new V3()),rad=box.getSize(new V3()).length()/2||1;
+  obj.position.sub(c);const wrap=new THREE.Group();wrap.add(obj);wrap.scale.setScalar(1.1/rad);
+  if(cur&&cur.keep==='model'){spinner.remove(cur.g);cur.g.remove(modelScene);cur=null}
+  modelScene=wrap;modelClips=gl.animations||[];setObj('model');toast('Model loaded.',2200);
+ },()=>toast('That model could not be read. Use a self-contained .glb file.'));
+}
+$('#fPhoto').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)loadPhoto(f)};
+$('#fModel').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)loadModel(f)};
+stage.addEventListener('dragover',e=>e.preventDefault());
+stage.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('image/'))loadPhoto(f);else if(/\.(glb|gltf)$/i.test(f.name))loadModel(f);else toast('Drop an image or a .glb model.')});
+
+/* ---------- simulator scene ---------- */
+const SD={w:15,h:6.4,D:6.4};
+const sim=new THREE.Scene();sim.background=new THREE.Color('#0b1a1d');sim.fog=new THREE.Fog('#0b1a1d',70,160);
+sim.add(new THREE.HemisphereLight(0xcfe9ee,0x081012,.75));
+const sl=new THREE.DirectionalLight(0xffffff,.8);sl.position.set(-20,40,30);sim.add(sl);
+const table=new THREE.Mesh(new THREE.PlaneGeometry(500,500),new THREE.MeshStandardMaterial({color:'#15282c',roughness:.95}));table.rotation.x=-Math.PI/2;table.position.y=-.36;sim.add(table);
+const shadow=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:glowTex,color:0x000000,transparent:true,opacity:.7,depthWrite:false}));shadow.rotation.x=-Math.PI/2;shadow.position.set(0,-.355,SD.D/2);shadow.scale.set(SD.w*1.7,SD.D*2.6,1);sim.add(shadow);
+const rtB=new THREE.WebGLRenderTarget(1024,Math.round(1024*SD.D/SD.w)),rtT=new THREE.WebGLRenderTarget(1024,Math.round(1024*SD.h/SD.w));
+const bodyMat=new THREE.MeshStandardMaterial({color:'#283134',metalness:.6,roughness:.35});
+const scrB=new THREE.Mesh(new THREE.PlaneGeometry(SD.w,SD.D),new THREE.MeshBasicMaterial({map:rtB.texture,toneMapped:false}));scrB.rotation.x=-Math.PI/2;scrB.position.set(0,.003,SD.D/2);
+const slabB=new THREE.Mesh(new THREE.BoxGeometry(SD.w+.5,.34,SD.D+.4),bodyMat);slabB.position.set(0,-.17,SD.D/2+.05);
+const topG=new THREE.Group();topG.matrixAutoUpdate=false;
+const scrT=new THREE.Mesh(new THREE.PlaneGeometry(SD.w,SD.h),new THREE.MeshBasicMaterial({map:rtT.texture,toneMapped:false}));scrT.position.set(0,SD.h/2,.003);
+const slabT=new THREE.Mesh(new THREE.BoxGeometry(SD.w+.5,SD.h+.4,.34),bodyMat);slabT.position.set(0,SD.h/2+.05,-.17);
+const lens=new THREE.Mesh(new THREE.CircleGeometry(.09,20),new THREE.MeshBasicMaterial({color:'#05080a'}));lens.position.set(0,SD.h+.13,.004);
+topG.add(scrT,slabT,lens);
+const hinge=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,SD.w+.5,24),bodyMat);hinge.rotation.z=Math.PI/2;hinge.position.set(0,-.15,-.05);
+sim.add(scrB,slabB,topG,hinge);
+const eyeMark=new THREE.Mesh(new THREE.SphereGeometry(.6,20,14),new THREE.MeshBasicMaterial({color:'#ffffff'}));sim.add(eyeMark);
+const rayGeo=new THREE.BufferGeometry().setFromPoints([new V3(),new V3()]);
+const ray=new THREE.Line(rayGeo,new THREE.LineDashedMaterial({color:'#ffffff',dashSize:1,gapSize:.8}));sim.add(ray);
+const simCam=new THREE.PerspectiveCamera(38,1,.5,600);
+
+/* ---------- off-axis projection (one camera, one screen rectangle) ---------- */
+const pcam=new THREE.PerspectiveCamera();pcam.matrixAutoUpdate=false;
+const vr=new V3(),vu=new V3(),vn=new V3(),va=new V3(),vb=new V3(),vc=new V3();
+function offAxis(pa,pb,pc,pe,near,far){
+ vr.subVectors(pb,pa).normalize();vu.subVectors(pc,pa).normalize();vn.crossVectors(vr,vu).normalize();
+ va.subVectors(pa,pe);vb.subVectors(pb,pe);vc.subVectors(pc,pe);
+ const d=Math.max(.01,-va.dot(vn)),k=near/d;
+ pcam.projectionMatrix.makePerspective(vr.dot(va)*k,vr.dot(vb)*k,vu.dot(vc)*k,vu.dot(va)*k,near,far);
+ pcam.projectionMatrixInverse.copy(pcam.projectionMatrix).invert();
+ pcam.matrix.makeBasis(vr,vu,vn).setPosition(pe);pcam.matrixWorldNeedsUpdate=true;
+}
+
+/* ---------- viewpoint: pointer, demo or eye tracking ---------- */
+const eye=new V3(0,25,32),eyeGoal=new V3(),target=new V3(),dir=new V3(),nrm=new V3();
+let az=0,el=38*D2R,dist=38,lastInput=-1e9,userRot=0,spin=0;
+let det=null,stream=null,tracking=false,lastFace=0,lastVT=-1;
+const camEye=new V3(),offset=new V3(),vid=$('#vid'),dctx=$('#dots').getContext('2d');
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/';
+const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
+
+async function startCam(){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast(inFrame?'The camera is blocked inside this viewer. Open the standalone page in Safari or Chrome for eye tracking; touch and mouse still move the view.':'This browser gives no camera access here. Use HTTPS in Safari or Chrome.',7000);return}
+ const btn=$('#camBtn');btn.disabled=true;btn.textContent='Starting camera…';
+ try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false})}
+ catch(e){btn.disabled=false;syncUI();toast(inFrame?'The camera is blocked inside this viewer. Open the standalone page in Safari or Chrome for eye tracking; touch and mouse still move the view.':'Camera access was refused. Allow it in your browser settings and try again.',7000);return}
+ vid.srcObject=stream;try{await vid.play()}catch(e){}
+ btn.textContent='Loading face tracker…';
+ if(!det){try{
+   const V=await import(MP+'vision_bundle.mjs');const fs=await V.FilesetResolver.forVisionTasks(MP+'wasm');
+   const opts=d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:'VIDEO',minDetectionConfidence:.5});
+   try{det=await V.FaceDetector.createFromOptions(fs,opts('GPU'))}catch(e){det=await V.FaceDetector.createFromOptions(fs,opts('CPU'))}
+  }catch(e){btn.disabled=false;stopCam();toast('The face tracker could not load. It needs an internet connection the first time.',6000);return}}
+ btn.disabled=false;tracking=true;lastFace=0;$('#camBox').classList.add('on');syncUI();
+}
+function stopCam(){tracking=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;vid.srcObject=null;$('#camBox').classList.remove('on');syncUI()}
+function detect(){
+ if(!tracking||!det||vid.readyState<2||vid.currentTime===lastVT)return;
+ lastVT=vid.currentTime;
+ const vw=vid.videoWidth,vh=vid.videoHeight,cw=160,ch=Math.round(160*vh/vw)||120;
+ if(dctx.canvas.height!==ch)dctx.canvas.height=ch;
+ dctx.save();dctx.scale(-1,1);dctx.drawImage(vid,-cw,0,cw,ch);dctx.restore();
+ let res;try{res=det.detectForVideo(vid,performance.now())}catch(e){return}
+ const d=res&&res.detections&&res.detections[0];
+ if(!d||!d.keypoints||d.keypoints.length<2)return;
+ const a=d.keypoints[0],b=d.keypoints[1];
+ const px=Math.hypot((a.x-b.x)*vw,(a.y-b.y)*vh);if(px<3)return;
+ const f=(Math.max(vw,vh)/2)/Math.tan(32.5*D2R),z=S.ipd*f/px;
+ const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+ let x=-(mx-.5)*vw*z/f;const y=-(my-.5)*vh*z/f;if(S.mirror)x=-x;
+ camEye.set(x,y,z);lastFace=performance.now();
+ dctx.fillStyle=S.color;for(const p of[a,b]){dctx.beginPath();dctx.arc((1-p.x)*cw,p.y*ch,3.5,0,7);dctx.fill()}
+}
+const camWorld=(h,out)=>out.copy(dir).multiplyScalar(h+.3).addScaledVector(dir,camEye.y).addScaledVector(nrm,camEye.z).setX(camEye.x);
+
+/* pointer input */
+const pts=new Map();let pinch0=0,size0=1;
+stage.addEventListener('pointerdown',e=>{if(e.target!==cv)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY,t:e.pointerType});cv.setPointerCapture(e.pointerId);
+ if(pts.size===2){const[p,q]=[...pts.values()];pinch0=Math.hypot(p.x-q.x,p.y-q.y);size0=S.size}});
+stage.addEventListener('pointermove',e=>{
+ const now=performance.now(),rc=stage.getBoundingClientRect();
+ if(e.pointerType==='mouse'&&!e.buttons&&!tracking){az=((e.clientX-rc.left)/rc.width*2-1)*.7;el=(38-((e.clientY-rc.top)/rc.height*2-1)*24)*D2R;lastInput=now;return}
+ const p=pts.get(e.pointerId);if(!p)return;
+ const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;lastInput=now;
+ if(pts.size===2){const[a,b]=[...pts.values()];S.size=clamp(size0*Math.hypot(a.x-b.x,a.y-b.y)/pinch0,.5,1.6);$('#size').value=S.size;return}
+ if(tracking||e.pointerType==='mouse')userRot+=dx*.012;
+ else{az=clamp(az+dx*.006,-1,1);el=clamp(el-dy*.006,.15,1.25)}
+});
+const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch0=0};
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('wheel',e=>{e.preventDefault();S.size=clamp(S.size*Math.exp(-e.deltaY*.001),.5,1.6);$('#size').value=S.size;lastInput=performance.now()},{passive:false});
+
+/* ---------- UI ---------- */
+const COLORS=[['Cyan','#6ff3ff'],['Mint','#7dffb8'],['Rose','#ff86c2'],['Amber','#ffc861'],['Ice white','#eef8ff']];
+$('#colors').innerHTML=COLORS.map(([n,c])=>`<button data-v="${c}" aria-label="${n}" title="${n}" style="background:${c}"></button>`).join('');
+const segs={mode:'#mode',style:'#style',obj:'#objs',color:'#colors'};
+function syncUI(){
+ for(const k in segs)document.querySelectorAll(segs[k]+' button').forEach(b=>b.classList.toggle('on',b.dataset.v===S[k]));
+ const dev=S.mode==='device';
+ document.body.classList.toggle('device',dev);
+ $('#modeHint').textContent=dev?'Draws straight onto your screen. Fold the phone so the crease sits on the dashed hinge line, then go full screen.':'A virtual folded phone on a table. Move the mouse or drag to look from a different spot; the scene is redrawn for your eye.';
+ $('#trickRow').style.display=dev?'none':'';$('#calib').style.display=dev?'':'none';
+ for(const k of['size','speed','fold','smooth','ipd','hinge'])$('#'+k).value=S[k];
+ $('#width').value=S.width||estW();
+ $('#room').checked=S.room;$('#mirror').checked=S.mirror;$('#trick').checked=S.trick;
+ $('#foldV').textContent=S.fold+'°';$('#ipdV').textContent=S.ipd.toFixed(1)+' cm';$('#hingeV').textContent=Math.round(S.hinge*100)+'%';$('#widthV').textContent=(+$('#width').value).toFixed(1)+' cm';
+ const b=$('#camBtn');if(!b.disabled){b.textContent=tracking?'Stop eye tracking':'Start eye tracking';b.classList.toggle('stop',tracking)}
+ $('#guide').style.top=(S.hinge*100)+'%';
+ layout();
+}
+function layout(){document.body.classList.toggle('sheet',S.mode==='device'||innerWidth<=820)}
+const estW=()=>clamp(Math.round(W*.0165*10)/10,6,40);
+document.querySelectorAll('.seg,.objs,.sw').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+ if(g.id==='objs')return(b.dataset.v==='photo'&&S.obj==='photo')?$('#fPhoto').click():(b.dataset.v==='model'&&S.obj==='model')?$('#fModel').click():setObj(b.dataset.v);
+ if(g.id==='mode'){S.mode=b.dataset.v;if(S.mode==='device')document.body.classList.add('open')}
+ if(g.id==='style'){S.style=b.dataset.v;applyStyle()}
+ if(g.id==='colors'){S.color=b.dataset.v;U.color.value.set(S.color);roomMat.color.set(S.color);padMat.color.set(S.color);ringMat.color.set(S.color);applyStyle()}
+ save();syncUI()}));
+for(const k of['size','speed','fold','smooth','ipd','hinge','width'])$('#'+k).addEventListener('input',e=>{S[k]=+e.target.value;save();syncUI()});
+for(const k of['room','mirror','trick'])$('#'+k).addEventListener('change',e=>{S[k]=e.target.checked;save();syncUI()});
+$('#camBtn').onclick=()=>tracking?stopCam():startCam();
+$('#recenter').onclick=()=>{if(tracking&&performance.now()-lastFace<800){const raw=camWorld(curH,new V3()),dd=raw.distanceTo(target);offset.set(0,Math.sin(38*D2R),Math.cos(38*D2R)).multiplyScalar(dd).add(target).sub(raw);toast('Recentered on where you are now.',2200)}else{offset.set(0,0,0);az=0;el=38*D2R;lastInput=performance.now();toast('View reset.',1800)}};
+$('#fs').onclick=()=>{const d=document.documentElement,f=d.requestFullscreen||d.webkitRequestFullscreen;if(document.fullscreenElement){document.exitFullscreen&&document.exitFullscreen();return}
+ if(!f){toast('Full screen is not offered here. On iPhone, use Share then Add to Home Screen.');return}
+ try{const p=f.call(d);if(p&&p.catch)p.catch(()=>toast('Full screen was refused in this viewer.'))}catch(e){toast('Full screen was refused in this viewer.')}};
+$('#ctl').onclick=()=>document.body.classList.toggle('open');
+$('#close').onclick=()=>document.body.classList.remove('open');
+$('#hide').onclick=()=>{document.body.classList.add('clean');document.body.classList.remove('open')};
+$('#peek').onclick=()=>document.body.classList.remove('clean');
+
+/* ---------- frame loop ---------- */
+const pa=new V3(),pb=new V3(),pc=new V3(),tmp=new V3();
+let last=performance.now(),T=0,curH=SD.h,statusAt=0,booted=false;
+function setStatus(t,cls){const c=$('#chip');$('#chipT').textContent=t;c.className=cls||''}
+function frame(now){
+ requestAnimationFrame(frame);
+ const dt=Math.min(.05,(now-last)/1000);last=now;T+=dt;U.time.value=T;
+ const dev=S.mode==='device';let w,h,D;
+ if(dev){w=S.width||estW();const k=w/W;h=H*S.hinge*k;D=H*(1-S.hinge)*k}else({w,h,D}=SD);
+ curH=h;
+ const th=S.fold*D2R,s=Math.sin(th),c=Math.cos(th);dir.set(0,s,c);nrm.set(0,-c,s);
+ const u=Math.min(h,D,w/2),r=.32*u*S.size,dep=u*.9;
+ const key=[w,h,D,S.fold].map(v=>v.toFixed(2)).join();if(key!==roomKey){roomKey=key;buildRoom(w,h,D,th,dep)}
+ room.visible=S.room;
+ const y=r*1.12+Math.sin(T*1.6)*r*.05,zc=Math.max((1.05*r+c*y)/s,.6*r);
+ holder.position.set(0,y,zc);holder.scale.setScalar(r);
+ if(cur&&!cur.noSpin)spin+=dt*.7*S.speed;spinner.rotation.y=spin+userRot;
+ if(cur)cur.update(T);if(mixer)mixer.update(dt);
+ pad.position.set(0,.02,zc);pad.scale.setScalar(r*1.5);
+ target.set(0,y,zc);
+
+ detect();
+ const fresh=tracking&&now-lastFace<700;
+ if(fresh){camWorld(h,eyeGoal).add(offset)}
+ else if(!tracking){
+  if(now-lastInput>5000){az=.45*Math.sin(T*.45);el=(36+10*Math.sin(T*.31))*D2R}
+  eyeGoal.set(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)).multiplyScalar(dist).add(target);
+ }
+ if(eyeGoal.y<2)eyeGoal.y=2;
+ const dn=eyeGoal.dot(nrm);if(dn<2)eyeGoal.addScaledVector(nrm,2-dn);
+ eye.lerp(eyeGoal,1-Math.pow(fresh?S.smooth:.85,dt*60));
+
+ if(now-statusAt>250){statusAt=now;
+  if(tracking)fresh?setStatus('Eye tracking','live'):setStatus('Looking for your face…','wait');
+  else setStatus(now-lastInput>5000?'Demo motion: move or drag to look around':(dev?'Touch viewpoint':'Mouse and touch viewpoint'))}
+
+ const near=.3,far=600;
+ const bottom=()=>{pa.set(-w/2,0,D);pb.set(w/2,0,D);pc.set(-w/2,0,0);offAxis(pa,pb,pc,eye,near,far)};
+ const top=()=>{pa.set(-w/2,0,0);pb.set(w/2,0,0);pc.copy(dir).multiplyScalar(h).setX(-w/2);offAxis(pa,pb,pc,eye,near,far)};
+ if(dev){
+  const Hb=Math.round(H*(1-S.hinge)),Ht=H-Hb;
+  R.setScissorTest(true);
+  bottom();R.setViewport(0,0,W,Hb);R.setScissor(0,0,W,Hb);R.render(scene,pcam);
+  top();R.setViewport(0,Hb,W,Ht);R.setScissor(0,Hb,W,Ht);R.render(scene,pcam);
+  R.setScissorTest(false);R.setViewport(0,0,W,H);
+ }else{
+  bottom();R.setRenderTarget(rtB);R.render(scene,pcam);
+  top();R.setRenderTarget(rtT);R.render(scene,pcam);
+  R.setRenderTarget(null);R.setViewport(0,0,W,H);
+  topG.matrix.makeBasis(new V3(1,0,0),dir,nrm);topG.matrixWorldNeedsUpdate=true;
+  const asp=W/H;simCam.aspect=asp;simCam.fov=asp<1.1?clamp(38*Math.pow(1.1/asp,.85),38,80):38;simCam.updateProjectionMatrix();
+  eyeMark.visible=ray.visible=S.trick;
+  if(S.trick){tmp.subVectors(eye,target).applyAxisAngle(new V3(0,1,0),.95);simCam.position.copy(target).add(tmp).add(new V3(0,6,0));
+   eyeMark.position.copy(eye);rayGeo.attributes.position.setXYZ(0,eye.x,eye.y,eye.z);rayGeo.attributes.position.setXYZ(1,target.x,target.y,target.z);rayGeo.attributes.position.needsUpdate=true;ray.computeLineDistances()}
+  else simCam.position.copy(eye);
+  simCam.lookAt(target.x,target.y*.7,target.z*.8);
+  R.render(sim,simCam);
+ }
+ if(!booted){booted=true;$('#boot').remove()}
+}
+
+/* ---------- start ---------- */
+if(!OBJ[S.obj]||S.obj==='photo'||S.obj==='model')S.obj='crystal';
+setObj(S.obj);syncUI();
+if(innerWidth>820&&S.mode!=='device')document.body.classList.remove('open');
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
