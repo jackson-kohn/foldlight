@@ -118,7 +118,8 @@ body:not(.sheet) #ctl{display:none}
    <label class="chk"><input type="checkbox" id="room"> Depth room behind the screens</label>
   </section>
   <section><h3>Fold</h3>
-   <label class="row"><span>Fold angle <b id="foldV"></b></span><input type="range" id="fold" min="70" max="160" step="1"></label>
+   <label class="row"><span>Fold angle <b id="foldV"></b></span><input type="range" id="fold" min="70" max="175" step="1"></label>
+   <div id="autoRow"><button id="autoBtn" class="big">Detect fold angle automatically</button><p class="hint" id="autoHint">Uses the motion sensor. Rest the bottom half flat on a level table.</p></div>
   </section>
   <section><h3>Viewpoint</h3>
    <button id="camBtn" class="big">Start eye tracking</button>
@@ -409,7 +410,8 @@ function syncUI(){
  const dev=S.mode==='device';
  document.body.classList.toggle('device',dev);
  $('#modeHint').textContent=dev?'Draws straight onto your screen. Fold the phone so the crease sits on the dashed hinge line, then go full screen.':'A virtual folded phone on a table. Move the mouse or drag to look from a different spot; the scene is redrawn for your eye.';
- $('#trickRow').style.display=dev?'none':'';$('#calib').style.display=dev?'':'none';
+ $('#trickRow').style.display=dev?'none':'';$('#autoRow').style.display=dev?'':'none';
+ $('#autoBtn').textContent=autoFold?'Stop automatic angle':'Detect fold angle automatically';$('#autoBtn').classList.toggle('stop',autoFold);$('#calib').style.display=dev?'':'none';
  for(const k of['size','speed','fold','smooth','ipd','hinge'])$('#'+k).value=S[k];
  $('#width').value=S.width||estW();
  $('#room').checked=S.room;$('#mirror').checked=S.mirror;$('#trick').checked=S.trick;
@@ -428,6 +430,32 @@ document.querySelectorAll('.seg,.objs,.sw').forEach(g=>g.addEventListener('click
  save();syncUI()}));
 for(const k of['size','speed','fold','smooth','ipd','hinge','width'])$('#'+k).addEventListener('input',e=>{S[k]=+e.target.value;save();syncUI()});
 for(const k of['room','mirror','trick'])$('#'+k).addEventListener('change',e=>{S[k]=e.target.checked;save();syncUI()});
+/* fold angle from the motion sensor: the tilt of the half holding the sensor, with the other half flat on the table */
+let autoFold=false,flatSince=0,foldRaw=null,lastSync=0;
+function onMotion(e){
+ const g=e.accelerationIncludingGravity;if(!g||g.z==null)return;
+ const m=Math.hypot(g.x||0,g.y||0,g.z);if(m<4)return;
+ const th=180-Math.acos(Math.min(1,Math.abs(g.z)/m))/D2R;
+ foldRaw=foldRaw==null?th:foldRaw+(th-foldRaw)*.15;
+ S.fold=Math.round(clamp(foldRaw,70,175));
+ const now=performance.now();
+ if(foldRaw>168){if(!flatSince)flatSince=now}else flatSince=0;
+ if(now-lastSync>200){lastSync=now;$('#fold').value=S.fold;$('#foldV').textContent=S.fold+'°';
+  $('#autoHint').textContent=flatSince&&now-flatSince>2000?'Reading almost flat. The sensor may be in the half on the table: turn the phone around so the other half stands up.':'Live from the motion sensor: '+S.fold+'°'}
+}
+async function startAuto(){
+ const DM=window.DeviceMotionEvent;
+ if(!DM){toast('This browser gives no motion sensor access.');return}
+ if(typeof DM.requestPermission==='function'){
+  let r='denied';try{r=await DM.requestPermission()}catch(e){}
+  if(r!=='granted'){toast(inFrame?'Motion sensors are blocked inside this viewer. Use the standalone link.':'Motion access was refused. In Safari, allow Motion & Orientation Access and try again.',6000);return}
+ }
+ autoFold=true;foldRaw=null;flatSince=0;window.addEventListener('devicemotion',onMotion);syncUI();
+ setTimeout(()=>{if(autoFold&&foldRaw==null){stopAuto();toast('No motion readings came in. This device or browser may not share them.',6000)}},2500);
+}
+function stopAuto(){autoFold=false;window.removeEventListener('devicemotion',onMotion);$('#autoHint').textContent='Uses the motion sensor. Rest the bottom half flat on a level table.';save();syncUI()}
+$('#autoBtn').onclick=()=>autoFold?stopAuto():startAuto();
+$('#fold').addEventListener('input',()=>{if(autoFold)stopAuto()});
 $('#camBtn').onclick=()=>tracking?stopCam():startCam();
 $('#recenter').onclick=()=>{if(tracking&&performance.now()-lastFace<800){const raw=camWorld(curH,new V3()),dd=raw.distanceTo(target);offset.set(0,Math.sin(38*D2R),Math.cos(38*D2R)).multiplyScalar(dd).add(target).sub(raw);toast('Recentered on where you are now.',2200)}else{offset.set(0,0,0);az=0;el=38*D2R;lastInput=performance.now();toast('View reset.',1800)}};
 $('#fs').onclick=()=>{const d=document.documentElement,f=d.requestFullscreen||d.webkitRequestFullscreen;if(document.fullscreenElement){document.exitFullscreen&&document.exitFullscreen();return}
